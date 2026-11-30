@@ -2,6 +2,10 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [5.5.0] · 2026-11-30
+### Añadido
+- **Varios participantes en la transcripción:** la IA reparte lo que se dice entre todas las personas de la llamada (no solo dos: llamadas a tres, altavoz con gente al lado, alguien que se une) y pone el nombre de cada una en la transcripción cuando se presenta o la nombran («soy Marta», «te paso con Luis»). Si no se sabe, aparece como «Persona 2», «Persona 3»… Tus frases siguen identificándose por el audio como «Tú». El resumen y las tareas tienen en cuenta quién dijo qué.
+
 ## [5.4.1] · 2026-11-23
 ### Cambiado
 - Se retira el agente de voz «Hola Acta» (versiones 5.5.0 a 5.7.0) y se vuelve al código de la 5.4.0, con control de llamadas perdidas, foto y fondo por contacto, velocidad de reproducción y widgets de contacto. Es una versión nueva (número de compilación mayor) para que se instale encima de las anteriores.

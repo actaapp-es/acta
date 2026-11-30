@@ -36,7 +36,7 @@ import java.util.regex.Pattern;
  */
 final class Summarizer {
 
-    private static final String BASE = "https://api.groq.com/openai/v1";
+    static final String BASE = "https://api.groq.com/openai/v1";
     private static final String TRANSCRIBE_MODEL = "whisper-large-v3";
     /** Preferencia de modelos de texto (se cruza con los disponibles en la cuenta). */
     private static final String[] PREFERRED = {
@@ -262,6 +262,7 @@ final class Summarizer {
     static final class Seg {
         double t, e = -1;          // inicio y fin (segundos)
         String s;
+        String who;                // nombre del participante (si se detectó)
         char spk = SpeakerSplit.UNKNOWN; // 'y' = tú (dueño del móvil), 'o' = la otra persona
         Seg(double t, String s) { this.t = t; this.s = s; }
         Seg(double t, double e, String s) { this.t = t; this.e = e; this.s = s; }
@@ -278,6 +279,8 @@ final class Summarizer {
                 String sp = e.optString(2, "");
                 if (sp.length() == 1) sg.spk = sp.charAt(0);
                 sg.e = e.optDouble(3, -1);
+                String w = e.optString(4, "");
+                if (!w.isEmpty()) sg.who = w;
                 out.add(sg);
             }
         } catch (Throwable ignored) { }
@@ -345,12 +348,24 @@ final class Summarizer {
         }
         if (spk != null) {
             SpeakerSplit.fillGaps(spk);
-            for (int i = 0; i < clean.size(); i++) clean.get(i).spk = spk[i];
+        }
+        // Participantes: la IA reparte las frases entre todas las personas de la llamada (puede haber más de dos)
+        // y les pone nombre cuando se presentan o se nombran.
+        String[] whos = new String[clean.size()];
+        if (clean.size() >= 2) {
+            try {
+                char[] sp2 = new char[clean.size()];
+                if (spk != null) System.arraycopy(spk, 0, sp2, 0, sp2.length); else Arrays.fill(sp2, SpeakerSplit.UNKNOWN);
+                if (identifyParticipants(c, k, call, clean, sp2, whos)) spk = sp2;
+            } catch (Throwable ignored) { }
+        }
+        if (spk != null) {
+            for (int i = 0; i < clean.size(); i++) { clean.get(i).spk = spk[i]; clean.get(i).who = whos[i]; }
         }
         List<String> texts = new ArrayList<>();
         StringBuilder all = new StringBuilder();
         for (Seg sg : clean) { texts.add(sg.s); all.append(sg.s).append(' '); }
-        String transcript = spk != null ? SpeakerSplit.turns(texts, spk, call) : cleanTranscript(all.toString());
+        String transcript = spk != null ? SpeakerSplit.turns(texts, spk, whos, call) : cleanTranscript(all.toString());
         Output out = new Output();
         out.transcript = transcript;
         out.speakers = spk != null;
@@ -360,7 +375,8 @@ final class Summarizer {
                 if (sg.t < 0) continue;
                 JSONArray e = new JSONArray().put(Math.round(sg.t * 10) / 10.0).put(sg.s)
                         .put(String.valueOf(sg.spk));
-                if (sg.e > sg.t) e.put(Math.round(sg.e * 10) / 10.0);
+                e.put(sg.e > sg.t ? Math.round(sg.e * 10) / 10.0 : -1);
+                if (sg.who != null && !sg.who.isEmpty()) e.put(sg.who);
                 ja.put(e);
             }
             out.segments = ja.toString();
@@ -411,7 +427,7 @@ final class Summarizer {
         String system = "Eres el asistente de Acta. Respondes preguntas del dueño del teléfono sobre UNA llamada "
                 + "suya, usando EXCLUSIVAMENTE la transcripción que se te da (puede tener errores de reconocimiento). "
                 + "Cuando las líneas llevan etiqueta, «Tú» es SIEMPRE el dueño del teléfono (quien te pregunta"
-                + (owner.isEmpty() ? "" : ", se llama " + owner) + ") y el otro nombre es la otra persona. Háblale de tú "
+                + (owner.isEmpty() ? "" : ", se llama " + owner) + ") y los demás nombres son los otros participantes. Háblale de tú "
                 + "(«te dijo», «quedaste en») y no confundas lo que dijo cada uno. Si no hay etiquetas, dedúcelo con "
                 + "prudencia por el contenido. Responde SOLO con un JSON: {\"respuesta\": \"...\", \"segundo\": número o null}.\n"
                 + "- respuesta: en español, directa y breve (1 a 3 frases). Cita cifras, fechas y nombres tal como se "
@@ -472,14 +488,90 @@ final class Summarizer {
         return SpeakerSplit.unknownCount(out) * 2 > out.length ? null : out;
     }
 
+    /**
+     * Reparte las frases entre TODOS los participantes (hasta 6) y averigua sus nombres.
+     * spk entra con 'y' (tú) / 'o' (otros) / '?' y sale con 'y', 'o' (1.er interlocutor), '2'… (resto).
+     * Las frases que el audio ya marcó como tuyas no se tocan. Devuelve false si no hay resultado fiable.
+     */
+    private static boolean identifyParticipants(Context c, String k, Db.Call call, List<Seg> segs,
+                                                char[] spk, String[] whos) throws Exception {
+        String owner = SpeakerSplit.ownerName(c);
+        String contact = !TextUtils.isEmpty(call.name) ? call.name : "";
+        String system = "Identificas a los participantes de la transcripción automática de UNA llamada telefónica. "
+                + "Puede haber MÁS de dos personas (llamada a tres, altavoz con gente al lado, alguien que se une o a "
+                + "quien le pasan el teléfono). T = el dueño del teléfono" + (owner.isEmpty() ? "" : " (se llama " + owner + ")")
+                + ". Los demás son A, B, C, D, E, F por orden de aparición; A es el interlocutor principal"
+                + (contact.isEmpty() ? "" : " (el contacto, «" + contact + "»)") + ". "
+                + "Cada línea numerada lleva entre corchetes lo que ya se sabe: [T] es del dueño y NO se cambia, "
+                + "[R] es de otra persona (decide cuál: A, B, C…), [?] sin determinar. "
+                + "Criterios: cambios de voz marcados por preguntas y respuestas, saludos, presentaciones («soy Marta»), "
+                + "cuando alguien llama a otro por su nombre (el nombrado NO es quien habla), despedidas, «te paso con…». "
+                + "No inventes participantes: usa solo los necesarios; si solo hay una persona más, todo lo que no es T es A. "
+                + "Devuelve SOLO un JSON {\"p\": {\"A\": \"nombre o vacío\", \"B\": \"...\"}, \"h\": \"...\"} donde h tiene exactamente "
+                + "UNA letra (T, A, B, C, D, E o F) por línea, en orden y sin espacios. En p pon solo el nombre de pila "
+                + "(con apellido solo si lo dicen) cuando se diga con claridad en la conversación; si no, \"\". Nunca "
+                + "pongas el nombre del dueño en A…F ni el de un tercero que no participa.";
+        String[] names = new String[6];
+        int[] letter = new int[segs.size()]; // -1 = T
+        int chunk = 150;
+        boolean any = false;
+        for (int from = 0; from < segs.size(); from += chunk) {
+            int to = Math.min(segs.size(), from + chunk);
+            StringBuilder u = new StringBuilder();
+            StringBuilder known = new StringBuilder();
+            for (int i = 0; i < 6; i++) if (names[i] != null) known.append((char) ('A' + i)).append(" = ").append(names[i]).append("; ");
+            if (known.length() > 0) u.append("Ya identificados: ").append(known).append("\n");
+            if (from > 0) {
+                u.append("Contexto anterior (ya asignado):\n");
+                for (int i = Math.max(0, from - 6); i < from; i++)
+                    u.append(letter[i] < 0 ? "T" : String.valueOf((char) ('A' + letter[i]))).append(": ").append(segs.get(i).s).append('\n');
+                u.append('\n');
+            }
+            u.append("Asigna estas ").append(to - from).append(" líneas:\n");
+            for (int i = from; i < to; i++) {
+                String tag = spk[i] == SpeakerSplit.OWNER ? "T" : spk[i] == SpeakerSplit.OTHER ? "R" : "?";
+                u.append(i - from + 1).append(". [").append(tag).append("] ").append(segs.get(i).s).append('\n');
+            }
+            JSONObject o = new JSONObject(extractJson(chat(c, k, system, u.toString())));
+            String h = o.optString("h", "").replaceAll("[^TtA-Fa-f]", "").toUpperCase(Locale.ROOT);
+            if (h.length() < (to - from) * 8 / 10) throw new Exception("Respuesta incompleta");
+            JSONObject p = o.optJSONObject("p");
+            if (p != null) for (int i = 0; i < 6; i++) {
+                String n = p.optString(String.valueOf((char) ('A' + i)), "").trim();
+                if (!n.isEmpty() && n.length() <= 40 && !n.equalsIgnoreCase(owner)) names[i] = n;
+            }
+            for (int i = from; i < to; i++) {
+                char ch = i - from < h.length() ? h.charAt(i - from) : (spk[i] == SpeakerSplit.OWNER ? 'T' : 'A');
+                if (spk[i] == SpeakerSplit.OWNER) ch = 'T';                       // el audio manda
+                else if (spk[i] == SpeakerSplit.OTHER && ch == 'T') ch = 'A';
+                letter[i] = ch == 'T' ? -1 : ch - 'A';
+                any = true;
+            }
+        }
+        if (!any) return false;
+        boolean[] used = new boolean[6];
+        int remote = 0;
+        for (int l : letter) if (l >= 0 && !used[l]) { used[l] = true; remote++; }
+        for (int i = 0; i < letter.length; i++) {
+            if (letter[i] < 0) { spk[i] = SpeakerSplit.OWNER; whos[i] = null; continue; }
+            // Numeración compacta: A siempre es 'o'; el resto sigue por orden de letra.
+            spk[i] = SpeakerSplit.remoteCode(letter[i]);
+            // Con un solo interlocutor se conserva el nombre del contacto.
+            whos[i] = remote > 1 || contact.isEmpty() ? names[letter[i]] : null;
+            if (letter[i] == 0 && whos[i] == null && !contact.isEmpty()) whos[i] = null; // usa otherLabel()
+        }
+        if (remote == 1 && contact.isEmpty() && names[0] != null) for (int i = 0; i < whos.length; i++) if (spk[i] == SpeakerSplit.OTHER) whos[i] = names[0];
+        return true;
+    }
+
     // ------------------------------------------------------------------ Prompts
 
     private static String systemPrompt(boolean speakers) {
         return "Eres el asistente de Acta, una app que graba llamadas telefónicas. Recibes la transcripción "
-                + "automática de UNA llamada entre dos personas: el DUEÑO del teléfono (quien usa Acta) y la OTRA "
-                + "persona. " + (speakers
-                ? "La transcripción indica quién habla: «Tú» es SIEMPRE el dueño del teléfono y el otro nombre (o "
-                + "«Otra persona») es su interlocutor. Usa esas etiquetas para saber quién dice, pide o promete cada "
+                + "automática de UNA llamada: el DUEÑO del teléfono (quien usa Acta) y una o más personas más "
+                + "(normalmente solo una, el contacto; a veces hay varios participantes). " + (speakers
+                ? "La transcripción indica quién habla: «Tú» es SIEMPRE el dueño del teléfono y el resto de nombres (o "
+                + "«Otra persona», «Persona 2»…) son los demás participantes. Usa esas etiquetas para saber quién dice, pide o promete cada "
                 + "cosa. Son automáticas: si alguna es claramente incoherente con lo que se dice, corrígela en silencio. "
                 : "La transcripción no indica quién habla: dedúcelo con cuidado por el contenido (quién llamó a quién, "
                 + "saludos, nombres, preguntas y respuestas). ")
@@ -537,7 +629,7 @@ final class Summarizer {
 
     // ------------------------------------------------------------------ Chat con elección de modelo
 
-    private static String chat(Context c, String key, String system, String user) throws Exception {
+    static String chat(Context c, String key, String system, String user) throws Exception {
         String lastErr = "sin modelos disponibles";
         int rateTries = 0;
         for (String model : candidateModels(c, key)) {
@@ -745,7 +837,7 @@ final class Summarizer {
         }
     }
 
-    private static String transcribeRaw(File audio, String key, String hint, String mime, String format) throws Exception {
+    static String transcribeRaw(File audio, String key, String hint, String mime, String format) throws Exception {
         String boundary = "----acta" + System.currentTimeMillis();
         ByteArrayOutputStream pre = new ByteArrayOutputStream();
         field(pre, boundary, "model", TRANSCRIBE_MODEL);
@@ -819,7 +911,7 @@ final class Summarizer {
 
     // ------------------------------------------------------------------ HTTP
 
-    private static final class Http { int code; String body; }
+    static final class Http { int code; String body; }
 
     private static Http post(String url, String key, String json) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();

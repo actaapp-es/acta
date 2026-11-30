@@ -45,9 +45,20 @@ final class SpeakerSplit {
         return "Otra persona";
     }
 
-    static String label(char spk, Db.Call call) {
-        return spk == OWNER ? "Tú" : spk == OTHER ? otherLabel(call) : "";
+    static String label(char spk, Db.Call call) { return label(spk, call, null); }
+
+    /** Etiqueta de un hablante: «Tú», el nombre detectado, el contacto o «Persona N» (hasta 6 participantes). */
+    static String label(char spk, Db.Call call, String who) {
+        if (spk == OWNER) return "Tú";
+        if (spk == UNKNOWN || spk == 0) return "";
+        if (who != null && !who.trim().isEmpty()) return who.trim().length() > 24 ? who.trim().substring(0, 24) : who.trim();
+        if (spk == OTHER) return otherLabel(call);
+        if (spk >= '2' && spk <= '9') return "Persona " + spk;
+        return "";
     }
+
+    /** Letra de participante remoto (A, B, C…) → código interno: A = 'o', B = '2', C = '3'… */
+    static char remoteCode(int idx) { return idx <= 0 ? OTHER : (char) ('1' + idx); }
 
     // ------------------------------------------------------------------ Archivos
 
@@ -202,14 +213,17 @@ final class SpeakerSplit {
     }
 
     /** Une frases seguidas del mismo hablante en turnos: «Tú: …\n\nLaura: …». */
-    static String turns(List<String> texts, char[] spk, Db.Call call) {
+    static String turns(List<String> texts, char[] spk, String[] who, Db.Call call) {
         StringBuilder sb = new StringBuilder();
         char cur = 0;
+        String curWho = null;
         for (int i = 0; i < texts.size(); i++) {
             char s = spk == null ? UNKNOWN : spk[i];
-            if (s != cur) {
+            String w = who == null ? null : who[i];
+            if (s != cur || (w != null && !w.equals(curWho))) {
+                curWho = w;
                 if (sb.length() > 0) sb.append("\n\n");
-                String l = label(s, call);
+                String l = label(s, call, w);
                 if (!l.isEmpty()) sb.append(l).append(": ");
                 cur = s;
             } else {

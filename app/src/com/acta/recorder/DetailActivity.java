@@ -853,6 +853,7 @@ public class DetailActivity extends Activity {
                 list.setOrientation(LinearLayout.VERTICAL);
                 list.setPadding(dp(8), 0, dp(12), dp(10));
                 char prevSpk = 0;
+                String prevWho = null;
                 for (final Summarizer.Seg sg : segs) {
                     LinearLayout row = new LinearLayout(this);
                     row.setPadding(dp(8), dp(7), dp(6), dp(7));
@@ -864,8 +865,10 @@ public class DetailActivity extends Activity {
                     TextView tx = Ui.text(this, R.style.Text, highlight(sg.s));
                     tx.setTextSize(14.5f);
                     tx.setLineSpacing(dp(3), 1f);
-                    String who = sg.spk != prevSpk ? SpeakerSplit.label(sg.spk, call) : "";
+                    boolean change = sg.spk != prevSpk || (sg.who != null && !sg.who.equals(prevWho));
+                    String who = change ? SpeakerSplit.label(sg.spk, call, sg.who) : "";
                     prevSpk = sg.spk;
+                    prevWho = sg.who;
                     if (!who.isEmpty()) {
                         // Quién habla: «Tú» en el color de la app, la otra persona en gris.
                         LinearLayout col = new LinearLayout(this);
