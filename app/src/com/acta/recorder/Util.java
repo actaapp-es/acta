@@ -53,15 +53,29 @@ final class Util {
         String d = n == null ? "" : n.replaceAll("[^0-9]", "");
         return d.length() > 9 ? d.substring(d.length() - 9) : d;
     }
-    static boolean isSpam(Context c, String number) {
-        if (number == null || number.isEmpty()) return false;
+    private static java.util.Set<String> allowSet(Context c) {
+        return new java.util.HashSet<>(prefs(c).getStringSet("spam_allow", new java.util.HashSet<String>()));
+    }
+    private static boolean manualSpam(Context c, String number) {
         String t = tailDigits(number);
         if (t.isEmpty()) return false;
         for (String s : spamSet(c)) if (tailDigits(s).equals(t)) return true;
         return false;
     }
+    /** Bloqueado: marcado a mano, con prefijo bloqueado (400…) o en la lista pública. Tus contactos nunca por regla automática. */
+    static boolean isSpam(Context c, String number) {
+        if (number == null || number.isEmpty()) return false;
+        if (manualSpam(c, number)) return true;
+        String t = tailDigits(number);
+        if (t.isEmpty() || allowSet(c).contains(t)) return false;
+        if (!SpamList.matchesPrefix(c, number) && !SpamList.inOnlineList(c, number)) return false;
+        String name = contactName(c, number);
+        return name == null || name.isEmpty();
+    }
     static void addSpam(Context c, String number) {
         if (TextUtils.isEmpty(number)) return;
+        java.util.Set<String> allow = allowSet(c);
+        if (allow.remove(tailDigits(number))) prefs(c).edit().putStringSet("spam_allow", allow).apply();
         java.util.Set<String> set = spamSet(c);
         set.add(number);
         prefs(c).edit().putStringSet("spam", set).apply();
@@ -71,7 +85,9 @@ final class Util {
         java.util.Set<String> set = spamSet(c);
         java.util.Iterator<String> it = set.iterator();
         while (it.hasNext()) if (tailDigits(it.next()).equals(t)) it.remove();
-        prefs(c).edit().putStringSet("spam", set).apply();
+        java.util.Set<String> allow = allowSet(c);
+        if (!t.isEmpty()) allow.add(t); // si lo bloqueaba una regla automática, queda permitido
+        prefs(c).edit().putStringSet("spam", set).putStringSet("spam_allow", allow).apply();
     }
     static boolean recordOutgoing(Context c) { return prefs(c).getBoolean("outgoing", true); }
 

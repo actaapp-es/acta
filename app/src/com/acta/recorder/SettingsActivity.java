@@ -26,7 +26,7 @@ import java.util.List;
 public class SettingsActivity extends Activity {
 
     private LinearLayout content;
-    private View rowPerms, rowDialer, rowLine, rowBattery, rowIncoming, rowOutgoing, rowStorage, rowExport, rowXDialer, rowXAuto, rowXAccess, rowXFolder, rowXScan, rowShzToggle, rowShzStatus, rowShzHelp, rowNvToggle, rowNvPair, rowNvStatus, rowHideId, rowMissedNotify, rowMissedList, rowSpam, rowAiKey, rowIsland, rowQuickMsg, rowExact, rowAiAuto, rowAiCtx, rowOwner, rowSplit, rowLock, rowCrypto;
+    private View rowPerms, rowDialer, rowLine, rowBattery, rowIncoming, rowOutgoing, rowStorage, rowExport, rowXDialer, rowXAuto, rowXAccess, rowXFolder, rowXScan, rowShzToggle, rowShzStatus, rowShzHelp, rowNvToggle, rowNvPair, rowNvStatus, rowHideId, rowMissedNotify, rowMissedList, rowSpam, rowSpamPref, rowSpamOnline, rowAiKey, rowIsland, rowQuickMsg, rowExact, rowAiAuto, rowAiCtx, rowOwner, rowSplit, rowLock, rowCrypto;
     private boolean xiaomiMode;
 
     private LinearLayout group;
@@ -265,6 +265,28 @@ public class SettingsActivity extends Activity {
                     }
                 })
                 .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void editSpamPrefixes() {
+        final android.widget.EditText in = new android.widget.EditText(this);
+        in.setHint("400, 902");
+        in.setSingleLine(true);
+        in.setText(SpamList.prefixes(this).replace(",", ", "));
+        in.setTextColor(getColor(R.color.ink));
+        in.setHintTextColor(getColor(R.color.ink_3));
+        in.setPadding(dp(20), dp(8), dp(20), dp(8));
+        new AlertDialog.Builder(this)
+                .setTitle("Bloquear prefijos")
+                .setMessage("Números que empiezan por estos dígitos (separados por comas). Tus contactos nunca se bloquean por prefijo.")
+                .setView(in)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        SpamList.setPrefixes(SettingsActivity.this, in.getText().toString());
+                        refresh();
+                    }
+                })
                 .show();
     }
 
@@ -637,7 +659,26 @@ public class SettingsActivity extends Activity {
         rowMissedList = row("Llamadas perdidas", "Las que aún no has devuelto. Toca para verlas.", new Click() {
             @Override void on() { startActivity(new Intent(SettingsActivity.this, MissedCallsActivity.class)); }
         });
-        rowSpam = row("Papelera de spam", "Números bloqueados y llamadas rechazadas.", new Click() {
+        rowSpamPref = row("Bloquear prefijos", "", new Click() {
+            @Override void on() { editSpamPrefixes(); }
+        });
+        rowSpamOnline = row("Lista pública de spam", "", new Click() {
+            @Override void on() {
+                final boolean on = !SpamList.onlineEnabled(SettingsActivity.this);
+                SpamList.setOnlineEnabled(SettingsActivity.this, on);
+                SpamListJob.schedule(getApplicationContext());
+                if (on) new Thread(new Runnable() { public void run() {
+                    final int n = SpamList.update(getApplicationContext());
+                    runOnUiThread(new Runnable() { public void run() {
+                        Toast.makeText(SettingsActivity.this, n >= 0 ? "Lista actualizada: " + n + " números"
+                                : "No se pudo descargar: " + SpamList.lastError(SettingsActivity.this), Toast.LENGTH_LONG).show();
+                        refresh();
+                    } });
+                } }).start();
+                refresh();
+            }
+        });
+        rowSpam = row("Llamadas bloqueadas", "Números bloqueados y llamadas rechazadas.", new Click() {
             @Override void on() { startActivity(new Intent(SettingsActivity.this, SpamActivity.class)); }
         });
         rowPlanned = row("Llamadas programadas", "Avisos para llamar a alguien a una hora.", new Click() {
@@ -651,6 +692,17 @@ public class SettingsActivity extends Activity {
         if (rowHideId == null) return;
         toggle(rowHideId, Util.hideCallerId(this));
         toggle(rowMissedNotify, MissedCalls.notifyEnabled(this));
+        ((TextView) rowSpamPref.findViewById(R.id.value)).setText(SpamList.prefixes(this).isEmpty() ? "Ninguno" : SpamList.prefixes(this).replace(",", ", "));
+        ((TextView) rowSpamPref.findViewById(R.id.sub)).setText("Se bloquean los números que empiezan por estos dígitos (400 = spam). Toca para cambiarlos.");
+        rowSpamPref.findViewById(R.id.sub).setVisibility(View.VISIBLE);
+        toggle(rowSpamOnline, SpamList.onlineEnabled(this));
+        TextView so = rowSpamOnline.findViewById(R.id.sub);
+        so.setVisibility(View.VISIBLE);
+        so.setText(!SpamList.onlineEnabled(this) ? "Desactivada."
+                : SpamList.lastUpdate(this) == 0
+                ? (SpamList.lastError(this).isEmpty() ? "Se descargará hoy." : "Aún sin descargar: " + SpamList.lastError(this))
+                : SpamList.onlineCount(this) + " números · actualizada " + Util.dayHeader(SpamList.lastUpdate(this)).toLowerCase()
+                + ". Se descarga sola cada día; no envía ninguno de tus números.");
         int blocked = Util.spamSet(this).size();
         int rejected = Db.get(this).spamCount();
         TextView v = rowSpam.findViewById(R.id.value);

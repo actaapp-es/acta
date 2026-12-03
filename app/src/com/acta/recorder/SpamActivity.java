@@ -48,7 +48,7 @@ public class SpamActivity extends Activity {
         header.setGravity(android.view.Gravity.CENTER_VERTICAL);
         header.setPadding(dp(24), dp(20), dp(12), dp(8));
         TextView title = new TextView(this, null, 0, R.style.Text_Title);
-        title.setText("Papelera de spam");
+        title.setText("Llamadas bloqueadas");
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         header.addView(title, tlp);
         TextView clear = new TextView(this, null, 0, R.style.Text_Meta);
@@ -62,7 +62,7 @@ public class SpamActivity extends Activity {
         root.addView(header);
 
         TextView info = new TextView(this, null, 0, R.style.Text_Meta);
-        info.setText("Las llamadas de números marcados como spam se rechazan solas y aparecen aquí.");
+        info.setText("Las llamadas de spam se bloquean antes de que suene el teléfono y aparecen aquí.");
         info.setPadding(dp(24), 0, dp(24), dp(8));
         root.addView(info);
 
@@ -75,7 +75,7 @@ public class SpamActivity extends Activity {
         root.addView(list, llp);
 
         empty = new TextView(this, null, 0, R.style.Text_Meta);
-        empty.setText("No hay llamadas de spam.");
+        empty.setText("No se ha bloqueado ninguna llamada.");
         empty.setPadding(dp(24), dp(24), dp(24), dp(24));
         root.addView(empty);
     }

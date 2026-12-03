@@ -66,6 +66,8 @@ public class MainActivity extends Activity {
     private final List<Object> recents = new ArrayList<>();
     private volatile int missedCount;
     private static final Object MISSED_BANNER = new Object();
+    private static final Object BLOCKED_BANNER = new Object();
+    private int blockedCount;
     private final List<Contact> allContacts = new ArrayList<>();
     private final List<Object> shownContacts = new ArrayList<>();
     private final List<Object> recordings = new ArrayList<>();
@@ -107,6 +109,11 @@ public class MainActivity extends Activity {
         themeSeen = Ui.themeGen;
         setContentView(R.layout.activity_main);
         title = findViewById(R.id.title);
+        SpamListJob.schedule(getApplicationContext());
+        if (SpamList.onlineEnabled(this) && SpamList.due(this)) {
+            final Context app = getApplicationContext();
+            new Thread(new Runnable() { public void run() { SpamList.update(app); } }).start();
+        }
 
         tabs = new View[]{findViewById(R.id.tab_recents), findViewById(R.id.tab_contacts),
                 findViewById(R.id.tab_keypad), findViewById(R.id.tab_recordings)};
@@ -264,6 +271,18 @@ public class MainActivity extends Activity {
             getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         if (t != TAB_RECORDINGS && selecting) exitSelection();
         tab = t;
+        if (t == TAB_KEYPAD) {
+            // El marcador usa solo su teclado: nunca se muestra el del sistema aquí.
+            try {
+                View f = getCurrentFocus();
+                if (f != null) { f.clearFocus(); ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                        .hideSoftInputFromWindow(f.getWindowToken(), 0); }
+                getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                        | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+            } catch (Throwable ignored) { }
+        } else {
+            try { getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); } catch (Throwable ignored) { }
+        }
         title.setText(TITLES[t]);
         int on = getColor(R.color.ink), off = getColor(R.color.ink_2), acc = getColor(R.color.accent);
         int[] icons = {R.id.nav_recents_icon, R.id.nav_contacts_icon, R.id.nav_keypad_icon, R.id.nav_recordings_icon};
@@ -402,7 +421,7 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- Recientes
 
     /** Aviso fijo arriba de Recientes: llamadas perdidas sin devolver. */
-    private View missedBanner(View v) {
+    private View banner(View v, boolean blocked) {
         TextView t;
         if (v instanceof TextView) t = (TextView) v;
         else {
@@ -418,8 +437,12 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             t.setLayoutParams(lp);
         }
-        int n = missedCount;
-        t.setText(n == 1 ? "1 número sin devolver · toca para ver" : n + " números sin devolver · toca para verlos");
+        t.setTextColor(getColor(blocked ? R.color.ink_2 : R.color.danger));
+        if (blocked) t.setText(blockedCount == 0 ? "Llamadas bloqueadas" : "Llamadas bloqueadas · " + blockedCount);
+        else {
+            int n = missedCount;
+            t.setText(n == 1 ? "1 número sin devolver · toca para ver" : n + " números sin devolver · toca para verlos");
+        }
         return t;
     }
 
@@ -431,6 +454,7 @@ public class MainActivity extends Activity {
             @Override public void onItemClick(AdapterView<?> p, View v, int pos, long id) {
                 Object o = recents.get(pos);
                 if (o == MISSED_BANNER) { startActivity(new Intent(MainActivity.this, MissedCallsActivity.class)); return; }
+                if (o == BLOCKED_BANNER) { startActivity(new Intent(MainActivity.this, SpamActivity.class)); return; }
                 if (!(o instanceof Recent)) return;
                 Recent r = (Recent) o;
                 if (r.recordingId >= 0) {
@@ -495,6 +519,8 @@ public class MainActivity extends Activity {
     private void fillRecents(List<Recent> rs) {
         recents.clear();
         long last = -1;
+        blockedCount = Db.get(this).spamCount();
+        recents.add(BLOCKED_BANNER);
         if (missedCount > 0) recents.add(MISSED_BANNER);
         for (Recent r : rs) {
             long k = Util.dayKey(r.date);
@@ -510,13 +536,13 @@ public class MainActivity extends Activity {
         @Override public Object getItem(int i) { return recents.get(i); }
         @Override public long getItemId(int i) { return i; }
         @Override public int getViewTypeCount() { return 3; }
-        @Override public int getItemViewType(int i) { Object o = recents.get(i); return o == MISSED_BANNER ? 2 : (o instanceof String ? 0 : 1); }
+        @Override public int getItemViewType(int i) { Object o = recents.get(i); return (o == MISSED_BANNER || o == BLOCKED_BANNER) ? 2 : (o instanceof String ? 0 : 1); }
         @Override public boolean isEnabled(int i) { return getItemViewType(i) != 0; }
 
         @Override
         public View getView(int i, View v, ViewGroup parent) {
             Object o = recents.get(i);
-            if (o == MISSED_BANNER) return missedBanner(v);
+            if (o == MISSED_BANNER || o == BLOCKED_BANNER) return banner(v, o == BLOCKED_BANNER);
             if (o instanceof String) {
                 if (v == null) v = getLayoutInflater().inflate(R.layout.row_header, parent, false);
                 ((TextView) v).setText((String) o);

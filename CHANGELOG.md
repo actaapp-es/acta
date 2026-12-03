@@ -2,6 +2,15 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [5.9.0] · 2026-12-03
+### Añadido
+- **Bloqueo por prefijo:** los números que empiezan por 400 se bloquean automáticamente (editable en Ajustes → Llamadas y spam → Bloquear prefijos). Tus contactos nunca se bloquean por regla automática.
+- **Bloqueo antes de sonar:** Acta filtra las llamadas entrantes como marcador predeterminado (servicio de filtrado de llamadas), así que el teléfono no suena y no se desvía a ninguna otra aplicación.
+- **Lista pública de spam:** descarga una vez al día una lista pública de números reportados como spam y los bloquea solos. Solo descarga: ningún número tuyo sale del móvil. Se puede desactivar en Ajustes.
+- **Llamadas bloqueadas:** nueva entrada arriba de Recientes con todas las llamadas bloqueadas (antes «Papelera de spam»).
+### Cambiado
+- El marcador oculta el teclado del sistema al abrir la pestaña Teclado y no lo deja aparecer.
+
 ## [5.8.1] · 2026-12-03
 ### Corregido
 - **Llamadas que no se guardaban:** si al colgar se había perdido la conexión ADB, la grabación de ambas voces se descartaba. Ahora el audio se conserva en el dispositivo y se recupera solo en cuanto vuelve la conexión (aviso «Grabación recuperada»).
