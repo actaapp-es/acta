@@ -2,6 +2,10 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [5.9.1] · 2026-12-03
+### Corregido
+- La lista pública de spam daba «Respuesta 404». Ahora prueba varias direcciones y, si ninguna responde, lo explica con claridad. Nuevo ajuste **Dirección de la lista** para poner otra (archivo de texto o VCF por https).
+
 ## [5.9.0] · 2026-12-03
 ### Añadido
 - **Bloqueo por prefijo:** los números que empiezan por 400 se bloquean automáticamente (editable en Ajustes → Llamadas y spam → Bloquear prefijos). Tus contactos nunca se bloquean por regla automática.

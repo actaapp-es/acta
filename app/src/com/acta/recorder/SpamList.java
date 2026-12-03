@@ -37,7 +37,21 @@ final class SpamList {
 
     static void setOnlineEnabled(Context c, boolean on) { Util.prefs(c).edit().putBoolean("spam_online", on).apply(); }
 
-    static String url(Context c) { return Util.prefs(c).getString("spam_online_url", DEFAULT_URL); }
+    /** Dirección propia de la lista (vacía = usar las predeterminadas). */
+    static String customUrl(Context c) { return Util.prefs(c).getString("spam_online_url", "").trim(); }
+
+    static void setCustomUrl(Context c, String u) { Util.prefs(c).edit().putString("spam_online_url", u == null ? "" : u.trim()).apply(); }
+
+    /** Direcciones que se prueban por orden hasta que una responde. */
+    static String[] urls(Context c) {
+        String u = customUrl(c);
+        if (!u.isEmpty()) return new String[]{u};
+        return new String[]{
+                DEFAULT_URL,
+                "https://raw.githubusercontent.com/mv12star/lista-telefonos-spam/refs/heads/main/numeros_spam_dialer.txt",
+                "https://github.com/mv12star/lista-telefonos-spam/raw/refs/heads/main/numeros_spam_dialer.txt",
+                "https://github.com/mv12star/lista-telefonos-spam/raw/refs/heads/main/contactos_spam.vcf"};
+    }
 
     /** Prefijos bloqueados, separados por comas. Por defecto «400». */
     static String prefixes(Context c) { return Util.prefs(c).getString("spam_prefixes", "400"); }
@@ -115,10 +129,9 @@ final class SpamList {
     // ------------------------------------------------------------------ Descarga
 
     /** Descarga y sustituye la lista. Devuelve cuántos números hay, o -1 si falló (se conserva la anterior). */
-    static int update(Context c) {
+    private static int fetch(Context c, String u) throws Exception {
         HttpURLConnection h = null;
         try {
-            String u = url(c);
             if (!u.toLowerCase(Locale.ROOT).startsWith("https://")) throw new Exception("La dirección debe ser https");
             h = (HttpURLConnection) new URL(u).openConnection();
             h.setConnectTimeout(20000);
@@ -155,12 +168,24 @@ final class SpamList {
             Util.prefs(c).edit().putInt("spam_count", s.size()).putLong("spam_last", System.currentTimeMillis())
                     .putString("spam_err", "").apply();
             return s.size();
-        } catch (Throwable t) {
-            Util.prefs(c).edit().putString("spam_err", TextUtils.isEmpty(t.getMessage()) ? t.getClass().getSimpleName() : t.getMessage()).apply();
-            return -1;
         } finally {
             if (h != null) h.disconnect();
         }
+    }
+
+    /** Descarga y sustituye la lista. Devuelve cuántos números hay, o -1 si falló (se conserva la anterior). */
+    static int update(Context c) {
+        String err = "";
+        for (String u : urls(c)) {
+            try {
+                return fetch(c, u);
+            } catch (Throwable t) {
+                err = TextUtils.isEmpty(t.getMessage()) ? t.getClass().getSimpleName() : t.getMessage();
+            }
+        }
+        Util.prefs(c).edit().putString("spam_err", err.startsWith("Respuesta 404")
+                ? "Respuesta 404: la lista ya no está en esa dirección. Puedes poner otra en Ajustes." : err).apply();
+        return -1;
     }
 
     static boolean due(Context c) { return System.currentTimeMillis() - lastUpdate(c) > 23L * 3600_000L; }

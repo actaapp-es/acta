@@ -26,7 +26,7 @@ import java.util.List;
 public class SettingsActivity extends Activity {
 
     private LinearLayout content;
-    private View rowPerms, rowDialer, rowLine, rowBattery, rowIncoming, rowOutgoing, rowStorage, rowExport, rowXDialer, rowXAuto, rowXAccess, rowXFolder, rowXScan, rowShzToggle, rowShzStatus, rowShzHelp, rowNvToggle, rowNvPair, rowNvStatus, rowHideId, rowMissedNotify, rowMissedList, rowSpam, rowSpamPref, rowSpamOnline, rowAiKey, rowIsland, rowQuickMsg, rowExact, rowAiAuto, rowAiCtx, rowOwner, rowSplit, rowLock, rowCrypto;
+    private View rowPerms, rowDialer, rowLine, rowBattery, rowIncoming, rowOutgoing, rowStorage, rowExport, rowXDialer, rowXAuto, rowXAccess, rowXFolder, rowXScan, rowShzToggle, rowShzStatus, rowShzHelp, rowNvToggle, rowNvPair, rowNvStatus, rowHideId, rowMissedNotify, rowMissedList, rowSpam, rowSpamPref, rowSpamOnline, rowSpamUrl, rowAiKey, rowIsland, rowQuickMsg, rowExact, rowAiAuto, rowAiCtx, rowOwner, rowSplit, rowLock, rowCrypto;
     private boolean xiaomiMode;
 
     private LinearLayout group;
@@ -265,6 +265,41 @@ public class SettingsActivity extends Activity {
                     }
                 })
                 .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void editSpamUrl() {
+        final android.widget.EditText in = new android.widget.EditText(this);
+        in.setHint("https://…/lista.txt");
+        in.setSingleLine(true);
+        in.setText(SpamList.customUrl(this));
+        in.setTextColor(getColor(R.color.ink));
+        in.setHintTextColor(getColor(R.color.ink_3));
+        in.setPadding(dp(20), dp(8), dp(20), dp(8));
+        new AlertDialog.Builder(this)
+                .setTitle("Dirección de la lista")
+                .setMessage("Archivo de texto con un número por línea (también vale VCF). Déjalo vacío para usar la predeterminada.")
+                .setView(in)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar y descargar", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String u = in.getText().toString().trim();
+                        if (!u.isEmpty() && !u.toLowerCase(java.util.Locale.ROOT).startsWith("https://")) {
+                            Toast.makeText(SettingsActivity.this, "Tiene que empezar por https://", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        SpamList.setCustomUrl(SettingsActivity.this, u);
+                        new Thread(new Runnable() { public void run() {
+                            final int n = SpamList.update(getApplicationContext());
+                            runOnUiThread(new Runnable() { public void run() {
+                                Toast.makeText(SettingsActivity.this, n >= 0 ? "Lista descargada: " + n + " números"
+                                        : "No se pudo descargar: " + SpamList.lastError(SettingsActivity.this), Toast.LENGTH_LONG).show();
+                                refresh();
+                            } });
+                        } }).start();
+                        refresh();
+                    }
+                })
                 .show();
     }
 
@@ -678,6 +713,9 @@ public class SettingsActivity extends Activity {
                 refresh();
             }
         });
+        rowSpamUrl = row("Dirección de la lista", "", new Click() {
+            @Override void on() { editSpamUrl(); }
+        });
         rowSpam = row("Llamadas bloqueadas", "Números bloqueados y llamadas rechazadas.", new Click() {
             @Override void on() { startActivity(new Intent(SettingsActivity.this, SpamActivity.class)); }
         });
@@ -695,6 +733,9 @@ public class SettingsActivity extends Activity {
         ((TextView) rowSpamPref.findViewById(R.id.value)).setText(SpamList.prefixes(this).isEmpty() ? "Ninguno" : SpamList.prefixes(this).replace(",", ", "));
         ((TextView) rowSpamPref.findViewById(R.id.sub)).setText("Se bloquean los números que empiezan por estos dígitos (400 = spam). Toca para cambiarlos.");
         rowSpamPref.findViewById(R.id.sub).setVisibility(View.VISIBLE);
+        TextView su = rowSpamUrl.findViewById(R.id.sub);
+        su.setVisibility(View.VISIBLE);
+        su.setText(SpamList.customUrl(this).isEmpty() ? "Predeterminada. Toca para usar otra (un número por línea, https)." : SpamList.customUrl(this));
         toggle(rowSpamOnline, SpamList.onlineEnabled(this));
         TextView so = rowSpamOnline.findViewById(R.id.sub);
         so.setVisibility(View.VISIBLE);
