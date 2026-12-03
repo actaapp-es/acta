@@ -2,6 +2,10 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [5.9.2] · 2026-12-03
+### Corregido
+- Lista pública de spam: se añaden las copias vigentes de la lista (Darkvus/lista-telefonos-spam, además de la original) y varios de sus archivos, para que la descarga funcione aunque uno desaparezca.
+
 ## [5.9.1] · 2026-12-03
 ### Corregido
 - La lista pública de spam daba «Respuesta 404». Ahora prueba varias direcciones y, si ninguna responde, lo explica con claridad. Nuevo ajuste **Dirección de la lista** para poner otra (archivo de texto o VCF por https).

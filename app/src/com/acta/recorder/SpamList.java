@@ -46,11 +46,12 @@ final class SpamList {
     static String[] urls(Context c) {
         String u = customUrl(c);
         if (!u.isEmpty()) return new String[]{u};
+        String d = "https://raw.githubusercontent.com/Darkvus/lista-telefonos-spam/main/";
+        String m = "https://raw.githubusercontent.com/mv12star/lista-telefonos-spam/main/";
         return new String[]{
-                DEFAULT_URL,
-                "https://raw.githubusercontent.com/mv12star/lista-telefonos-spam/refs/heads/main/numeros_spam_dialer.txt",
-                "https://github.com/mv12star/lista-telefonos-spam/raw/refs/heads/main/numeros_spam_dialer.txt",
-                "https://github.com/mv12star/lista-telefonos-spam/raw/refs/heads/main/contactos_spam.vcf"};
+                d + "numeros_spam_dialer.txt", d + "numeros_spam_blocker.txt", d + "lista_numeros_spam.txt",
+                m + "numeros_spam_dialer.txt", m + "numeros_spam_blocker.txt", m + "lista_numeros_spam.txt",
+                d + "contactos_spam.vcf"};
     }
 
     /** Prefijos bloqueados, separados por comas. Por defecto «400». */
