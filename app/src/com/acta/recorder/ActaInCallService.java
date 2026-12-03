@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
@@ -209,9 +210,18 @@ public class ActaInCallService extends InCallService {
                 final boolean ok = recorder.start(ActaInCallService.this);
                 starting = false;
                 if (ok) CallManager.recordingCall = call;
+                if (!ok) PendingRec.notifyLost(ActaInCallService.this, CallManager.number(call),
+                        "No se pudo iniciar la grabación (micrófono ocupado o sin conexión ADB).");
                 main.post(new Runnable() {
                     @Override public void run() {
-                        if (ok) { updateNotification(); CallManager.changed(); }
+                        if (ok) {
+                            // La llamada pudo terminar mientras arrancaba: se cierra y se guarda ya.
+                            int st = call.getState();
+                            if (st == Call.STATE_DISCONNECTED || st == Call.STATE_DISCONNECTING || !CallManager.calls.contains(call))
+                                finishRecording(call);
+                            else updateNotification();
+                            CallManager.changed();
+                        }
                     }
                 });
             }
@@ -258,56 +268,74 @@ public class ActaInCallService extends InCallService {
             @Override
             public void run() {
                 final File f = recorder.stop();
-                if (f == null) return;
-                Db.Call c = new Db.Call();
-                c.startMs = connect > 0 ? connect : recStart;
-                c.durationSec = (int) Math.max(1, (System.currentTimeMillis() - c.startMs) / 1000);
-                c.recordedSec = (int) Math.max(1, (System.currentTimeMillis() - recStart) / 1000);
-                c.number = number;
-                c.direction = incoming ? 1 : 2;
-                c.source = source;
-                c.marks = markList;
-                c.sim = simLabel;
-                c.name = Util.contactName(ActaInCallService.this, c.number);
-                String stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Util.ES).format(new Date(c.startMs));
-                String ext = f.getName().endsWith(".wav") ? ".wav" : ".m4a";
-                String fname = stamp + "_" + (c.direction == 1 ? "entrante" : "saliente") + "_" + Util.safe(c.number) + ext;
-                File target = new File(f.getParentFile(), fname);
-                File saved = f.renameTo(target) ? target : f;
-                // La grabación con ambas voces sale en WAV sin comprimir (muy pesado): se pasa a AAC mono ligero.
-                if (saved.getName().toLowerCase(Locale.ROOT).endsWith(".wav")) {
-                    try {
-                        File small = new File(saved.getParentFile(), saved.getName().replaceAll("(?i)\\.wav$", ".m4a"));
-                        int[] nrg = SpeakerSplit.wavEnergy(saved);
-                        if (AudioPack.compress(saved, small)) {
-                            AudioPack.saveEnergy(ActaInCallService.this, small.getName(), nrg);
-                            //noinspection ResultOfMethodCallIgnored
-                            saved.delete();
-                            saved = small;
-                        }
-                    } catch (Throwable ignored) { }
+                if (f == null) {
+                    // Ni la vía nativa ni el micro dieron un audio válido: se guarda lo pendiente para
+                    // recuperarlo (si está en el dispositivo ADB) y se avisa, para que no se pierda en silencio.
+                    String fid = NativeAdbManager.takeFailedId();
+                    if (fid != null) {
+                        PendingRec.add(ActaInCallService.this, fid, connect, recStart, number, incoming, source, markList, simLabel, System.currentTimeMillis());
+                        PendingRec.notifyLost(ActaInCallService.this, number, "Se intentará recuperar en cuanto vuelva la conexión ADB.");
+                        return;
+                    }
+                    PendingRec.notifyLost(ActaInCallService.this, number, "El audio no se pudo guardar.");
+                    return;
                 }
-                c.file = saved.getName();
-                // Pista de tu voz (para saber quién habla): se guarda aparte, en privado.
-                File vad = new File(f.getPath() + ".vad");
-                if (vad.exists() && !vad.renameTo(SpeakerSplit.vadFor(ActaInCallService.this, c.file)))
-                    //noinspection ResultOfMethodCallIgnored
-                    vad.delete();
-                // Cifrado en reposo (AES-256-GCM, clave en el Keystore).
-                Crypto.encryptFile(ActaInCallService.this, saved);
-                long rowId = Db.get(ActaInCallService.this).insert(c);
-                sendBroadcast(new Intent(Util.ACTION_UPDATED).setPackage(getPackageName()));
-                // Análisis automático al colgar (si está activado y hay clave).
-                if (c.recordedSec >= 5) AnalysisJob.schedule(ActaInCallService.this, rowId);
-                // Borrado automático de audios antiguos (si está programado en Ajustes).
-                Cleanup.maybeRun(ActaInCallService.this);
-                // Aviso si esta llamada no se pudo grabar con ambas voces.
-                if (Util.nativeAdbEnabled(ActaInCallService.this) && NativeAdbManager.savedPort(ActaInCallService.this) != 0
-                        && (source == null || !source.startsWith("Ambas voces"))) {
-                    AdbWatch.lost(ActaInCallService.this, "La última llamada se grabó solo con tu voz.");
-                }
+                saveRecorded(ActaInCallService.this, f, connect, recStart, number, incoming, source, markList, simLabel, System.currentTimeMillis());
             }
         }).start();
+    }
+
+    /** Guarda en la base de datos una grabación terminada (también las recuperadas más tarde). */
+    static void saveRecorded(final Context ctx, final File f, final long connect, final long recStart, final String number,
+                             final boolean incoming, final String source, final String markList, final String simLabel,
+                             final long endMs) {
+        Db.Call c = new Db.Call();
+        c.startMs = connect > 0 ? connect : recStart;
+        c.durationSec = (int) Math.max(1, (endMs - c.startMs) / 1000);
+        c.recordedSec = (int) Math.max(1, (endMs - recStart) / 1000);
+        c.number = number;
+        c.direction = incoming ? 1 : 2;
+        c.source = source;
+        c.marks = markList;
+        c.sim = simLabel;
+        c.name = Util.contactName(ctx, c.number);
+        String stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Util.ES).format(new Date(c.startMs));
+        String ext = f.getName().endsWith(".wav") ? ".wav" : ".m4a";
+        String fname = stamp + "_" + (c.direction == 1 ? "entrante" : "saliente") + "_" + Util.safe(c.number) + ext;
+        File target = new File(f.getParentFile(), fname);
+        File saved = f.renameTo(target) ? target : f;
+        // La grabación con ambas voces sale en WAV sin comprimir (muy pesado): se pasa a AAC mono ligero.
+        if (saved.getName().toLowerCase(Locale.ROOT).endsWith(".wav")) {
+            try {
+                File small = new File(saved.getParentFile(), saved.getName().replaceAll("(?i)\\.wav$", ".m4a"));
+                int[] nrg = SpeakerSplit.wavEnergy(saved);
+                if (AudioPack.compress(saved, small)) {
+                    AudioPack.saveEnergy(ctx, small.getName(), nrg);
+                    //noinspection ResultOfMethodCallIgnored
+                    saved.delete();
+                    saved = small;
+                }
+            } catch (Throwable ignored) { }
+        }
+        c.file = saved.getName();
+        // Pista de tu voz (para saber quién habla): se guarda aparte, en privado.
+        File vad = new File(f.getPath() + ".vad");
+        if (vad.exists() && !vad.renameTo(SpeakerSplit.vadFor(ctx, c.file)))
+            //noinspection ResultOfMethodCallIgnored
+            vad.delete();
+        // Cifrado en reposo (AES-256-GCM, clave en el Keystore).
+        Crypto.encryptFile(ctx, saved);
+        long rowId = Db.get(ctx).insert(c);
+        ctx.sendBroadcast(new Intent(Util.ACTION_UPDATED).setPackage(ctx.getPackageName()));
+        // Análisis automático al colgar (si está activado y hay clave).
+        if (c.recordedSec >= 5) AnalysisJob.schedule(ctx, rowId);
+        // Borrado automático de audios antiguos (si está programado en Ajustes).
+        Cleanup.maybeRun(ctx);
+        // Aviso si esta llamada no se pudo grabar con ambas voces.
+        if (Util.nativeAdbEnabled(ctx) && NativeAdbManager.savedPort(ctx) != 0
+                && (source == null || !source.startsWith("Ambas voces"))) {
+            AdbWatch.lost(ctx, "La última llamada se grabó solo con tu voz.");
+        }
     }
 
     // ---------------------------------------------------------------- Notificación

@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [5.8.1] · 2026-12-03
+### Corregido
+- **Llamadas que no se guardaban:** si al colgar se había perdido la conexión ADB, la grabación de ambas voces se descartaba. Ahora el audio se conserva en el dispositivo y se recupera solo en cuanto vuelve la conexión (aviso «Grabación recuperada»).
+- Si una llamada no se puede grabar (micrófono ocupado, sin conexión o audio inválido) ahora llega un aviso «Llamada no grabada» con el motivo, en lugar de perderse en silencio.
+- Si la llamada terminaba mientras la grabación aún estaba arrancando, se quedaba sin cerrar y bloqueaba las siguientes; ahora se cierra y se guarda.
+
 ## [5.8.0] · 2026-11-30
 ### Añadido
 - **Varios participantes en la transcripción:** la IA reparte lo que se dice entre todas las personas de la llamada (no solo dos: llamadas a tres, altavoz con gente al lado, alguien que se une) y pone el nombre de cada una en la transcripción cuando se presenta o la nombran («soy Marta», «te paso con Luis»). Si no se sabe, aparece como «Persona 2», «Persona 3»… Tus frases siguen identificándose por el audio como «Tú». El resumen y las tareas tienen en cuenta quién dijo qué.

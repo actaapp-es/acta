@@ -186,6 +186,7 @@ final class NativeAdbManager {
                             if (ensureConnected(app)) {
                                 fails = 0;
                                 AdbWatch.restored(app);
+                                NativeAdbManager.recoverPending(app);
                             } else if (++fails == 2) { // ~10 s sin conexión: avisar
                                 AdbWatch.lost(app, AdbWatch.reason(lastError));
                             }
@@ -408,9 +409,48 @@ final class NativeAdbManager {
         if (!ok) {
             if (dest.exists()) //noinspection ResultOfMethodCallIgnored
                 dest.delete();
+            failedId = rec.id; // el WAV sigue en el dispositivo: se recuperará más tarde
             return null;
         }
         return dest;
+    }
+
+    private static volatile String failedId;
+
+    static String takeFailedId() { String r = failedId; failedId = null; return r; }
+
+    /** Recupera grabaciones que no se pudieron traer al colgar (cuando la conexión ADB vuelve). */
+    static synchronized void recoverPending(Context c) {
+        if (current != null || busy) return;
+        java.util.List<PendingRec.Item> items = PendingRec.list(c);
+        if (items.isEmpty()) return;
+        busy = true;
+        try {
+            for (PendingRec.Item it : items) {
+                boolean drop = System.currentTimeMillis() - it.recStart > 170L * 60000L;
+                if (!drop) {
+                    File tmp = new File(Util.dir(c), "tmp_rec_" + it.id + ".wav");
+                    long n = execToFile(c, stopCmd(it.id), tmp, 12000);
+                    if (n > 1024 && wavComplete(tmp)) {
+                        fixWavHeader(tmp);
+                        fetchVoiceTrack(c, it.id, tmp);
+                        quietExec(c, cleanCmd(it.id));
+                        ActaInCallService.saveRecorded(c, tmp, it.connect, it.recStart, it.number, it.incoming,
+                                it.source, it.marks, it.sim, it.end);
+                        PendingRec.remove(c, it.id);
+                        PendingRec.notifyRecovered(c, it.number);
+                        continue;
+                    }
+                    if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
+                        tmp.delete();
+                    if (n < 0) continue;        // transporte caído: se reintenta
+                    drop = true;                 // el dispositivo no tiene el WAV: ya no hay nada que recuperar
+                }
+                if (drop) PendingRec.remove(c, it.id);
+            }
+        } finally {
+            busy = false;
+        }
     }
 
     /** Última información de la pista de tu voz: «VAD VOICE_UPLINK», «VAD MIC», «VAD none», «VAD_OFF…». */
